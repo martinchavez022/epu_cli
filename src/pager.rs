@@ -1,5 +1,9 @@
 use anyhow::{Context, Result};
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+    MouseEventKind,
+};
+use crossterm::execute;
 use ratatui::{
     DefaultTerminal, Frame,
     layout::{Constraint, Layout},
@@ -35,9 +39,10 @@ struct State {
 
 pub fn run(book: Book, book_id: String, mut lib_state: LibraryState) -> Result<()> {
     let mut terminal = ratatui::try_init().context("initializing terminal")?;
+    execute!(std::io::stdout(), EnableMouseCapture)?;
     let result = run_loop(&mut terminal, &book, &book_id, &mut lib_state);
+    execute!(std::io::stdout(), DisableMouseCapture)?;
     ratatui::restore();
-    // Always save on exit (ignore error to not obscure any primary error)
     let _ = lib_state.save();
     result
 }
@@ -197,6 +202,20 @@ fn run_loop(
                         }
                         _ => {}
                     },
+                }
+            }
+            Event::Mouse(mouse) => {
+                let size = terminal.size()?;
+                let page = (size.height as usize).saturating_sub(1).max(1);
+                let max_top = state.rendered.lines.len().saturating_sub(page);
+                match mouse.kind {
+                    MouseEventKind::ScrollDown => {
+                        state.top = (state.top + 3).min(max_top);
+                    }
+                    MouseEventKind::ScrollUp => {
+                        state.top = state.top.saturating_sub(3);
+                    }
+                    _ => {}
                 }
             }
             Event::Resize(w, _) if w != state.width => {
